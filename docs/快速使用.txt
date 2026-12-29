@@ -1,4 +1,4 @@
-Codex 对话导出 1.3.0  |  Windows x64
+Codex 对话导出 1.3.1  |  Windows x64
 
 完整解压 ZIP 后，双击 CodexExporter.exe。无需安装 Python 或浏览器扩展。
 
@@ -9,6 +9,13 @@ Codex 对话导出 1.3.0  |  Windows x64
 
 二、更新正文
 连接后保持 Codex 在线，点“刷新”或按 F5。程序会向专用会话提交同步任务，核对普通和已归档的 ChatGPT 会话，跳过未变化的记录。同步会使用 Codex 额度，需要桌面版具备任务队列和会话读取能力。如有权限请求，请到 Codex 核对。等待同步结果后再导出。只有标题的记录不能导出。
+
+若专用会话回复 CXDESKTOP-UNAVAILABLE
+• 连接时会核对专用会话实际可见的工具清单。无法确认 list_threads 和 read_thread 都可用时，导出器不会提交同步任务。
+• 点“同步正文”→“重新检测”（从 1.3.0 升级后也可能显示“连接桌面版”或“重新连接”），在新打开的专用会话里核对并发送一次请求。检测会使用 Codex 额度。若工具不可用，F5 仅刷新本机记录。
+• 若仍无法连接或只安装了 ChatGPT 桌面版，点“同步正文”→“选择数据文件”导入自己的 ChatGPT ZIP，无需解压。ZIP 仅包含导出时已有的记录。只用文件导入时，F5 不会从云端拉取新消息，需重新导出并导入新的 ZIP。
+• 符合条件的个人账号可在 ChatGPT 的“设置”→“数据控制”→“导出数据”申请导出。官方说明见
+  https://help.openai.com/en/articles/7260999-exporting-your-chatgpt-history-and-data
 
 三、导出文档
 单击会话勾选，或点“全选可导出项”。眼睛图标可预览正文。选择 Markdown、HTML、PDF 中的一种或多种，点“更改目录”确认保存位置，再点右下角导出。PDF 需要 Edge 或 Chrome。
