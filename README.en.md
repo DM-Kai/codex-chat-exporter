@@ -30,7 +30,15 @@ The interface is in Simplified Chinese. This guide pairs each action with the la
 3. Wait for the sync summary at the bottom of the window. Refresh updates the local copies. Use the export button to write documents. Starting the app loads local data and can collect a pending result without submitting another task.
 
 > [!NOTE]
-> Desktop sync depends on `codex queue`, `list_threads` and `read_thread`. Availability varies by desktop version and account. If these tools are unavailable, import a ChatGPT data export instead. Desktop sync has been tested on one Windows PC. First-time pairing on a second physical PC remains unverified.
+> Desktop sync requires a Codex desktop app that supports `codex queue`. Starting with 1.3.1, pairing checks the tools visible to the dedicated chat. If the exporter cannot confirm that both `list_threads` and `read_thread` are available, it will not queue a sync task. Availability varies by app version, account and chat. Successful first-time pairing on a second physical PC remains unverified.
+
+### What if the dedicated chat replies `CXDESKTOP-UNAVAILABLE`?
+
+In **1.3.1** or later, choose **同步正文 → 重新检测** (Sync messages → Check again). After upgrading from 1.3.0 the button may say **连接桌面版** (Connect desktop) or **重新连接** (Reconnect). Review and send the request once in the new dedicated chat. This check consumes Codex quota. When the tools are unavailable, **F5** refreshes local records without creating more chats. If pairing still fails or you only have the ChatGPT desktop app, you can import your own data export.
+
+1. Eligible personal accounts can request a ChatGPT export under **Settings → Data Controls → Export Data**. Follow the [official instructions](https://help.openai.com/en/articles/7260999-exporting-your-chatgpt-history-and-data) to download the ZIP.
+2. In the exporter, choose **同步正文 → 选择数据文件** (Sync messages → Select files) and select your ChatGPT ZIP. Leave it compressed.
+3. The ZIP only contains conversations as they were at export time. With file import alone, **F5 does not fetch new messages from the cloud**. To update your history, request and import a new ZIP.
 
 ## Choose a format
 
