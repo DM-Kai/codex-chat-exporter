@@ -1,0 +1,25 @@
+Codex Chat Exporter 1.3.0  |  Windows x64
+Chinese interface • English quick start
+
+Extract the entire ZIP to a folder and run CodexExporter.exe. You do not need Python or a browser extension. The first screen shows local records only.
+
+1. Choose your data source
+   • Local Codex chats appear automatically. Use 数据源 (Data source) to select a folder containing sessions or archived_sessions if needed.
+   • To use a ChatGPT export, choose 同步正文 (Sync messages) > 选择数据文件 (Select files). Select your ChatGPT ZIP, conversations.json or numbered JSON files. This also works without Codex.
+   • To sync directly from a compatible Codex desktop app, sign in to your own account, leave Codex open and choose 同步正文 > 连接桌面版 (Connect desktop). Review and send the pairing message once in the new chat. Keep this dedicated chat separate and unarchived.
+
+2. Refresh when needed
+   After pairing, click 刷新 (Refresh) or press F5. This queues a task in the dedicated Codex chat, consumes Codex quota and checks both active and archived ChatGPT conversations. It needs an online desktop app with the queue command and access to conversation tools. It only runs with the default data source. If prompted, review any requests in Codex. Wait for the sync summary before exporting. A title without messages cannot be exported.
+
+3. Save your conversations
+   Select rows individually or choose 全选可导出项 (Select all exportable rows). The eye icon previews the messages. Choose Markdown, HTML, PDF or any combination. Use 更改目录 (Change folder), then click the export button at bottom right. PDF needs Microsoft Edge or Google Chrome.
+   Successful exports close the app after six seconds in the foreground. Choose 继续导出 (Continue exporting) to stay in the app. Warnings remain visible.
+
+4. Repeat an export
+   Keep the original filenames and .codex-export folder. Reuse the same destination to skip unchanged documents. Files edited by hand are protected. Keep the assets folder beside Markdown documents.
+
+Privacy and limitations
+   The app stores synced copies under your Windows account. Temporary files may remain until the queued job is processed. Exported files are plain text or ordinary documents and may contain private information. Share only the distribution ZIP. ChatGPT imports focus on visible text. Some images and long messages may be missing or truncated. Check the warnings.
+
+Project and bilingual guides
+https://github.com/DM-Kai/codex-chat-exporter
