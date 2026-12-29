@@ -9,6 +9,7 @@ import sys
 import tempfile
 import time
 import unittest
+import zipfile
 from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -17,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
 from PySide6.QtCore import QSettings, Qt
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton
+from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QLabel, QMessageBox, QPushButton
 
 import main
 
@@ -166,6 +167,73 @@ class TestCatalogDesktop(unittest.TestCase):
         self.assertIsNone(self.w.worker)
         self.assertIsNone(self.w.feedback)
         self.assertFalse(self.output.exists())
+
+    def test_failed_pairing_offers_local_import_and_refresh_does_not_reconnect(self):
+        archive=self.home.parent/"合成数据.zip"
+        entry=dict(id=CHAT,title="合成历史",create_time=EPOCH,update_time=EPOCH+120,
+                   is_archived=True,current_node="a",mapping={
+                       "u":dict(parent=None,message=dict(author=dict(role="user"),
+                                content=dict(parts=["问题示例"]))),
+                       "a":dict(parent="u",message=dict(author=dict(role="assistant"),
+                                content=dict(parts=["答复示例"])))})
+        with zipfile.ZipFile(archive,"w") as z:
+            z.writestr("conversations-000.json",json.dumps([entry]))
+        sync=main.desktop_sync
+        def failed(*args,**kwargs):
+            sync.save_state(self.home,dict(blocked="UNAVAILABLE-BOTH"))
+            return sync.Report(problem=sync.BLOCKED["UNAVAILABLE-BOTH"])
+        dialogs=[]
+        def handle(dlg):
+            buttons={b.text():b for b in dlg.findChildren(QPushButton)}
+            dialogs.append((list(buttons)," ".join(t.text() for t in dlg.findChildren(QLabel))))
+            buttons["选择数据文件"].click()
+            return dlg.result()
+        with (patch.object(main.catalog,"_protect",side_effect=lambda b,read=False:b[::-1]),
+              patch.object(sync,"installed_cli",return_value=self.home/"mock.exe"),
+              patch.object(sync,"run",side_effect=failed) as run,
+              patch.object(sync,"connect") as connect,
+              patch.object(QDialog,"exec",handle),
+              patch.object(QFileDialog,"getOpenFileNames",return_value=([str(archive)],""))):
+            self.w.desktop_refresh()
+            self.wait(lambda: self.w.worker is None)
+            self.assertEqual(len(dialogs),1)
+            self.assertIn("重新检测",dialogs[0][0])
+            self.assertIn("暂时无法同步",dialogs[0][1])
+            self.assertIn("导出数据",dialogs[0][1])
+            self.w.refresh_btn.click()
+            self.wait(lambda: self.w.worker is None)
+            self.assertIn("未同步 ChatGPT",self.w.status.text())
+            run.assert_called_once()
+            connect.assert_not_called()
+            chat,=[r for r in self.displayed() if r.id==CHAT]
+            self.assertTrue(chat.archived and chat.available)
+            self.w.search.setText(chat.title)
+            self.w.pick_all()
+            self.assertEqual(self.w.list.checked,{CHAT})
+            self.w.start.click()
+            self.wait(lambda:self.w.worker is None and self.w.last is not None)
+            self.assertEqual(self.w.last.written,1)
+            doc,=self.output.glob("*.md")
+            data=doc.read_text("utf-8")
+            self.assertIn("问题示例",data)
+            self.assertIn("答复示例",data)
+
+    def test_custom_source_can_return_to_default_and_select_sessions_directly(self):
+        sub=self.home/"archived_sessions"
+        with patch.object(QFileDialog,"getExistingDirectory",return_value=str(sub)):
+            self.w.change_source()
+            self.wait(lambda:self.w.worker is None)
+        self.assertEqual(self.w.home,self.home)
+        custom=self.home.parent/"external"
+        (custom/"sessions").mkdir(parents=True)
+        self.w.use_source(custom)
+        self.wait(lambda:self.w.worker is None)
+        self.assertTrue(self.w.sync_entry.isVisible())
+        with patch.object(main.sync_dialog,'choose',return_value='default'):
+            self.w.sync_entry.click()
+            self.wait(lambda:self.w.worker is None)
+        self.assertEqual(self.w.home,self.home)
+        self.assertIn(LOCAL,[r.id for r in self.displayed()])
 
     def test_refresh_drops_selection_if_only_the_catalog_entry_remains(self):
         self.add_chat(LOCAL, "本地文件已移走的记录")

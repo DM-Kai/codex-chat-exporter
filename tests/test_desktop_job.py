@@ -119,6 +119,24 @@ process.stdout.write(JSON.stringify({error,calls,reads,parts,status,complete:!!c
 
 
 class PromptTests(unittest.TestCase):
+    @unittest.skipUnless(NODE, 'Node.js is needed for the embedded JS test')
+    def test_deferred_discovery_requires_both_tools_without_reading_history(self):
+        key='ab1200'*4
+        probe=desktop_job.pairing(key)
+        code=probe[probe.index('const has='):]
+        for names,expected in [
+            ([], 'UNAVAILABLE-BOTH'),
+            (['read_thread'], 'UNAVAILABLE-LIST'),
+            (['list_threads'], 'UNAVAILABLE-READ'),
+            (['list_threads','read_thread'], 'READY-'+key),
+        ]:
+            entries=[dict(name='mcp__codex_app__'+n) for n in names]
+            entries.append(dict(name='mcp__other__read_thread'))
+            script='const ALL_TOOLS='+json.dumps(entries)+'; const text=console.log;\n'+code
+            result=subprocess.run([NODE,'--input-type=module','-'],input=script,
+                                  capture_output=True,encoding='utf-8',check=True,timeout=10)
+            self.assertEqual(result.stdout.strip(),'CXDESKTOP-'+expected)
+
     def test_only_generated_job_names(self):
         for name in ('', '../other', JOB + '/a', JOB + '"', JOB + '\n', JOB[:-1]):
             with self.subTest(name=name), self.assertRaises(ValueError):

@@ -191,6 +191,29 @@ class DesktopSyncTests(unittest.TestCase):
         self.send.assert_not_called()
         self.assert_clean()
 
+    def test_tools_lost_after_pairing_keeps_snapshot_and_stops_queueing(self):
+        self.refresh(entry('existing'))
+        before=self.saved('existing')
+        def unavailable(*args):
+            job=self.folder / sync.state(self.home)['job']
+            (job/'failed.json').write_text('{"reason":"tools"}',encoding='utf-8')
+        self.send.side_effect=unavailable
+        self.assertIn('不可用',self.refresh().problem)
+        self.assertEqual(sync.state(self.home),{'blocked':'TOOLS'})
+        self.assertTrue(self.refresh().problem)
+        self.assertEqual(self.send.call_count,2)
+        self.assertEqual(before,self.saved('existing'))
+
+    def test_compatible_times_in_revision_and_incremental_checks(self):
+        from datetime import datetime, timezone
+        iso=datetime.fromtimestamp(STAMP,timezone.utc).isoformat()
+        self.revisions['one',0]=iso
+        self.revisions['two',0]=STAMP*1000
+        self.assertEqual(self.refresh(entry('one'),entry('two')).added,2)
+        report=self.refresh(entry('one',updated=iso,pages=None),
+                            entry('two',updated=STAMP*1000,pages=None))
+        self.assertEqual((report.skipped,report.failed),(2,0))
+
 
 if __name__ == '__main__':
     unittest.main()
