@@ -22,7 +22,7 @@ from feedback import ExportFeedback
 from widgets import row, col, label, panel, btn, pict, rule, ThreadList, FormatButton, text_dialog
 
 
-APP_VERSION='1.3.0'
+APP_VERSION='1.3.1'
 
 
 class Worker(QThread):
@@ -64,7 +64,7 @@ def preview_text(t):
 class Window(QMainWindow):
     def __init__(self, settings=None):
         super().__init__()
-        self.setWindowTitle('Codex 对话导出')
+        self.setWindowTitle('Codex 对话导出  '+APP_VERSION)
         self.setWindowIcon(icon('brand'))
         self.settings=settings if settings is not None else QSettings(QSettings.IniFormat,QSettings.UserScope,'CodexConversationExport','Preferences')
         self.home=Path(self.settings.value('source',str(default_home())))
@@ -81,6 +81,7 @@ class Window(QMainWindow):
         self.scanned=False
         self.import_report=None
         self.sync_report=None
+        self.local_notice=''
         self.resume_checked=False
         self.setMinimumSize(880,602)
         region=QApplication.primaryScreen().availableGeometry()
@@ -102,7 +103,7 @@ class Window(QMainWindow):
         head.addWidget(btn('同步正文',self.sync_dialog,'','files'))
         head.addWidget(btn('数据源',self.change_source,'quiet','db'))
         self.refresh_btn=btn('刷新',self.refresh,'quiet','refresh')
-        self.refresh_btn.setToolTip('刷新本地记录并通过专用 Codex 会话增量同步 ChatGPT 正文（含归档，使用 Codex 额度）  F5')
+        self.refresh_btn.setToolTip('刷新本地记录。已连接时同步 ChatGPT 正文（含归档，使用 Codex 额度）  F5')
         head.addWidget(self.refresh_btn)
         head.addWidget(btn('帮助',self.help,'quiet','help'))
         outer.addWidget(self.top)
@@ -169,7 +170,15 @@ class Window(QMainWindow):
         self.stack.addWidget(self.list)
         self.empty=label('正在加载…','muted',True)
         self.empty.setAlignment(Qt.AlignCenter)
-        self.stack.addWidget(self.empty)
+        empty_box=QWidget()
+        empty_layout=col(empty_box,12)
+        empty_layout.addStretch()
+        empty_layout.addWidget(self.empty)
+        self.sync_entry=btn('同步正文或导入数据包',self.sync_dialog,'quiet','files')
+        self.sync_entry.hide()
+        empty_layout.addWidget(self.sync_entry,0,Qt.AlignCenter)
+        empty_layout.addStretch()
+        self.stack.addWidget(empty_box)
         self.stack.setCurrentIndex(1)
         layout.addWidget(self.stack,1)
         return card
@@ -265,15 +274,25 @@ class Window(QMainWindow):
             self.count_selection()
 
     def change_source(self):
-        path=QFileDialog.getExistingDirectory(self,'选择包含 sessions 的 Codex 数据目录',str(self.home))
+        path=QFileDialog.getExistingDirectory(self,'选择 Codex 数据目录或 sessions 文件夹',str(self.home))
         if not path:
             return
         p=Path(path)
-        if not any((p / folder).is_dir() for folder in ('sessions','archived_sessions')):
-            QMessageBox.warning(self,'无法识别目录','请选取包含 sessions 或 archived_sessions 的 Codex 数据目录。')
+        if p.name.lower() in ('sessions','archived_sessions') and not (p/'sessions').is_dir():
+            p=p.parent
+        if not (any((p / folder).is_dir() for folder in ('sessions','archived_sessions'))
+                or (p/'sqlite'/'codex.db').is_file()):
+            QMessageBox.warning(self,'无法识别目录','请选择 Codex 的 .codex 数据目录，或其中的 sessions 文件夹。')
             return
+        self.use_source(p)
+
+    def use_source(self,p):
         self.home=p
-        self.settings.setValue('source',str(p))
+        if desktop_sync.default_source(p):
+            self.settings.remove('source')
+        else:
+            self.settings.setValue('source',str(p))
+        self.resume_checked=False
         self.list.checked.clear()
         self.search.clear()
         self.tabs.button(0).setChecked(True)
@@ -294,8 +313,9 @@ class Window(QMainWindow):
         self.list.populate(self.filtered)
         self.counter.setText(str(len(self.filtered)))
         self.stack.setCurrentIndex(0 if self.filtered else 1)
+        self.sync_entry.setVisible(not self.threads)
         if not self.threads:
-            self.empty.setText('未发现对话\n\n请选择 Codex 数据源，或点“同步正文”导入 ChatGPT 数据。')
+            self.empty.setText('本机还没有可显示的对话\n\n可连接 Codex 桌面版，或直接导入自己的 ChatGPT 数据包。')
         else:
             self.empty.setText('没有匹配的对话\n\n试试其他关键词或切换归档筛选。')
         self.count_selection()
@@ -369,16 +389,23 @@ class Window(QMainWindow):
     def refresh(self,checked=False):
         if self.worker or self.feedback:
             return
+        link=self.connection()
         if not desktop_sync.default_source(self.home):
+            self.local_notice='当前为自选目录。点“同步正文”可恢复默认数据源。'
             self.reload()
             return
-        if not self.connection():
+        if link.get('blocked'):
+            self.local_notice='自动同步不可用。点“同步正文”可导入 ZIP 或重新检测。'
+            self.reload()
+            return
+        if not link:
             if not desktop_sync.installed_cli():
+                self.local_notice='未检测到兼容的 Codex。点“同步正文”可导入 ChatGPT 数据包。'
                 self.reload()
                 return
             if QMessageBox.question(self,'连接桌面版',
-                    '要启用 ChatGPT 正文同步吗？\n\n首次连接会打开一个专用 Codex 新对话，请在里面点一次“发送”。'
-                    '以后点击刷新或按 F5 将自动检查普通和已归档会话，使用 Codex 额度。'
+                    '要启用 ChatGPT 正文同步吗？\n\n请在新打开的 Codex 专用会话中核对请求，点一次“发送”。'
+                    '检测通过后会自动同步普通和归档会话。检测及以后刷新都会使用 Codex 额度。'
                     '\n\n选择“否”仅刷新本地列表。',QMessageBox.Yes|QMessageBox.No,QMessageBox.Yes)!=QMessageBox.Yes:
                 self.reload()
                 return
@@ -419,6 +446,8 @@ class Window(QMainWindow):
             self.connect_desktop()
         elif paths=='refresh':
             self.desktop_refresh()
+        elif paths=='default':
+            self.use_source(default_home())
         elif paths:
             self.show_status('正在同步正文…','只在本机读取文件，请稍候。')
             home=self.home
@@ -501,6 +530,7 @@ class Window(QMainWindow):
             self.import_report=w.result
             self.reload()
         elif self.action in ('scan','desktop'):
+            local_notice,self.local_notice=self.local_notice,''
             old={t.id:t for t in self.threads}
             if self.action=='desktop':
                 self.threads,self.sync_report=w.result
@@ -520,8 +550,10 @@ class Window(QMainWindow):
             empty=sum(t.empty for t in self.threads)
             problems=list(getattr(self.threads,'problems',[]))
             note=[]
-            if waiting:
-                note.append(f'{waiting} 条待同步，点“刷新”补充正文')
+            link=self.connection()
+            blocked=link.get('blocked')
+            if waiting and not blocked:
+                note.append(f'{waiting} 条待同步，点“同步正文”查看方式')
             if empty:
                 note.append(f'{empty} 条未返回消息')
             warning=False
@@ -532,11 +564,15 @@ class Window(QMainWindow):
                 report,self.import_report=self.import_report,None
                 title=f'本地同步  ·  写入 {report.added} 条，跳过 {report.skipped} 条'
                 problems.extend(report.errors)
+            elif local_notice or blocked:
+                title='仅刷新本机记录  ·  未同步 ChatGPT'
+                note.insert(0,local_notice or '点“同步正文”可导入 ZIP 或重新检测。')
+                warning=True
             elif self.scanned:
                 title=f'本地已刷新  ·  新增 {new} 条，当前可导出 {ready} 条'
             else:
                 title='选择要导出的对话'
-                if self.connection().get('id'):
+                if link.get('id'):
                     note.insert(0,'已连接桌面版，点“刷新”同步正文及归档会话')
             self.scanned=True
             self.show_status(title,'  ·  '.join(note) or '单击列表可多选，点击右侧眼睛图标预览正文',bool(warning or waiting or problems))
@@ -544,8 +580,10 @@ class Window(QMainWindow):
                 text_dialog(self,'有部分数据未读入',title,'\n'.join(problems))
             if not self.resume_checked:
                 self.resume_checked=True
-                if desktop_sync.default_source(self.home) and self.connection().get('job'):
+                if desktop_sync.default_source(self.home) and link.get('job'):
                     self.desktop_refresh(resume=True)
+            if self.action=='desktop' and blocked and self.sync_report and self.sync_report.problem:
+                self.sync_dialog()
         elif self.action=='preview':
             t,(count,body)=w.result
             info=f'正文预览  ·  {count} 条消息  ·  图片以数量标记'
@@ -567,7 +605,7 @@ class Window(QMainWindow):
     def help(self):
         text_dialog(self,'使用说明','本地读取与导出    ·    v'+APP_VERSION,
             '1   选择对话\n点击“刷新”重新读取桌面会话目录并重置筛选。可搜索标题、项目名或 ChatGPT。单击行勾选，或使用“全选可导出项”。点眼睛图标查看正文。\n\n'
-            '同步正文\n首次点击“同步正文”连接桌面版，并在专用新会话中点一次发送。保持 Codex 在线，用“刷新”或 F5 自动同步普通和归档会话，使用 Codex 额度。启动仅加载本地记录及收取未完成任务。只对默认数据源启用。也可以手动导入数据文件。标有“有更新”的条目导出的是上次的正文。\n\n'
+            '同步正文\n首次点击“同步正文”连接桌面版，在专用会话中核对并发送一次请求。工具检查通过后，保持 Codex 在线，用“刷新”或 F5 同步普通和归档会话。检测和同步会使用 Codex 额度。仅默认数据源可连接。若提示 UNAVAILABLE，可重新检测，或点“选择数据文件”导入自己的 ChatGPT ZIP。离线导入后要更新，请导入新的 ZIP。标有“有更新”的条目导出的是上次的正文。\n\n'
             '2   选择格式和目录\nMarkdown 可编辑，分享时记得同时复制 assets 文件夹。HTML 把图片嵌入单个离线网页。PDF 使用本机 Chrome 或 Edge 的独立临时配置打印，不会使用已有浏览器账号。\n\n'
             '导出后\n成功或文件已是最新时，结果窗口会显示 6 秒后自动退出。点击“继续导出”可留在列表，点击“打开文件夹”可直接查看文件。异常或停止时不会自动退出。\n\n'
             '3   重新导出\n选择原目录，工具会按会话和格式跳过未变化的文档，更新有新内容的文档。首次导出的文件名会一直保留。请保留 .codex-export 索引文件夹。手动修改过的文件不会被覆盖，需要时可移走原件后再导出。\n\n'
